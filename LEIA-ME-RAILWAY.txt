@@ -1,0 +1,47 @@
+ALDEIA JURIS · SERVIDOR NO RAILWAY
+==================================
+Não precisa de instalar nada nem de permissões de administrador: faz-se tudo no browser.
+
+PASSO 1 · Pôr os ficheiros no GitHub
+- Criar conta grátis em https://github.com (se ainda não tiver).
+- Botão "+" (canto superior direito) > "New repository".
+  Nome: aldeia-juris · marcar "Private" · "Create repository".
+- Na página do repositório: "uploading an existing file".
+- Arrastar TODOS os ficheiros desta pasta (servidor.js, index.html, package.json,
+  railway.json) e clicar "Commit changes".
+
+PASSO 2 · Criar o serviço no Railway
+- Ir a https://railway.com e entrar com a conta do GitHub (plano Free, sem cartão).
+- "New Project" > "Deploy from GitHub repo" > escolher "aldeia-juris".
+  (Se não aparecer, clicar em "Configure GitHub App" e dar acesso a esse repositório.)
+- O Railway deteta o Node.js e arranca o servidor sozinho.
+
+PASSO 3 · Guardar o reino (volume)  ← importante, senão perde-se a partida
+- No projeto, clicar com o botão direito no fundo do quadro (ou Ctrl/Cmd+K)
+  > "Volume" > escolher o serviço aldeia-juris.
+- Mount path:  /data
+- O servidor passa a guardar o reino.json no volume automaticamente.
+
+PASSO 4 · Palavra-passe
+- Clicar no serviço > separador "Variables" > "New Variable":
+      PALAVRA_PASSE   =   (uma palavra-passe à vossa escolha)
+- Guardar. O serviço reinicia sozinho.
+
+PASSO 5 · Endereço para partilhar
+- Serviço > "Settings" > "Networking" > "Generate Domain".
+- Fica algo como  https://aldeia-juris-production.up.railway.app
+- Partilhar o endereço e a palavra-passe com os colegas.
+  Ao abrir, o browser pede utilizador e palavra-passe:
+  no utilizador pode escrever qualquer coisa (ex.: o seu nome).
+
+JOGAR
+- Cada um abre o endereço, escolhe o seu senhor e deve ver
+  "Ligado ao servidor do reino" em baixo à direita.
+
+ATUALIZAR O JOGO NO FUTURO
+- No GitHub, carregar o novo index.html por cima do antigo ("Add file" > "Upload files").
+  O Railway volta a publicar sozinho e o reino mantém-se no volume.
+
+CUSTOS
+- O plano Free inclui 5 $ de utilização por mês, sem cartão. Quando ninguém joga,
+  o serviço adormece e não gasta. O consumo vê-se no separador "Usage".
