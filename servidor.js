@@ -25,7 +25,10 @@ function save() {
   }, 800)
 }
 
-const PIDS = ['bernardo', 'diogo_r', 'diogo_l']
+const PIDS = ['bernardo', 'diogo_r', 'diogo_l', 'lucrecia', 'patricia', 'mary', 'henrique', 'tiago']
+const PAIRS = ['henrique', 'tiago', 'mary']
+const arePairs = (a, b) => a !== b && PAIRS.includes(a) && PAIRS.includes(b)
+const PEACEFUL = ['lucrecia']
 const RES = ['silver', 'gold', 'wood', 'stone', 'food']
 const ONLINE_MS = 20000
 const TRADE_TTL_MS = Number(process.env.TRADE_TTL_MS) || 10 * 60 * 1000
@@ -53,6 +56,24 @@ function worldAction(body) {
     if (!state.inbox.some((m) => m.id === body.id)) state.inbox.push({ id: body.id, kind: 'migrant', from: pid, to, tax: Number(body.tax) || 0, at: Date.now() })
     state.inbox = state.inbox.slice(-200); save(); return { ok: true }
   }
+  if (action === 'visit_req' || action === 'visit_answer') {
+    state.visits = state.visits || []
+    const now = Date.now()
+    state.visits = state.visits.filter((v) => now - v.createdAt < 6 * 3600 * 1000).slice(0, 60)
+    state.visits.forEach((v) => { if (v.status === 'PENDING' && now - v.createdAt > TRADE_TTL_MS) v.status = 'EXPIRED' })
+    if (action === 'visit_req') {
+      const to = body.to
+      if (!PIDS.includes(to) || to === pid || typeof body.id !== 'string') return { ok: false, error: 'inválido' }
+      if (state.visits.some((v) => v.from === pid && v.to === to && (v.status === 'PENDING' || (v.status === 'ACCEPTED' && now - v.decidedAt < 2 * 3600 * 1000)))) return { ok: true }
+      state.visits.unshift({ id: body.id, from: pid, to, status: 'PENDING', createdAt: now })
+      save(); return { ok: true }
+    }
+    const v = state.visits.find((x) => x.id === body.id)
+    if (!v || v.to !== pid) return { ok: false, error: 'não existe' }
+    if (v.status !== 'PENDING') return { ok: false, error: v.status }
+    v.status = body.yes ? 'ACCEPTED' : 'DECLINED'; v.decidedAt = now
+    save(); return { ok: true }
+  }
   if (action === 'ally_create' || action === 'ally_accept' || action === 'ally_decline') {
     state.alliances = state.alliances || []
     const now = Date.now()
@@ -60,6 +81,8 @@ function worldAction(body) {
     if (action === 'ally_create') {
       const { to, target, id } = body
       if (!PIDS.includes(to) || !PIDS.includes(target) || to === pid || target === pid || to === target || typeof id !== 'string') return { ok: false, error: 'inválido' }
+      if ([pid, to, target].some((x) => PEACEFUL.includes(x))) return { ok: false, error: 'paz' }
+      if (arePairs(pid, target) || arePairs(to, target)) return { ok: false, error: 'bando' }
       if (!isOnline(to)) return { ok: false, error: 'offline' }
       if (state.alliances.some((a) => a.id === id)) return { ok: true }
       if (state.alliances.some((a) => a.from === pid && (a.status === 'PENDING' || a.status === 'ACCEPTED'))) return { ok: false, error: 'limite' }
@@ -82,6 +105,8 @@ function worldAction(body) {
     const to = body.to
     state.shields = state.shields || {}
     if (!PIDS.includes(to) || to === pid || typeof body.id !== 'string' || !body.res || !body.res.rounds || !body.att || !body.def) return { ok: false, error: 'inválido' }
+    if (PEACEFUL.includes(to) || PEACEFUL.includes(pid)) return { ok: false, error: 'paz' }
+    if (arePairs(pid, to)) return { ok: false, error: 'bando' }
     if ((state.shields[to] || 0) > Date.now()) return { ok: false, error: 'trégua' }
     if (state.inbox.some((m) => m.id === body.id)) return { ok: true }
     state.shields[to] = Date.now() + 2 * 3600 * 1000
@@ -128,11 +153,13 @@ function merge(body) {
   const { pid, mine, regions, trades, chronicle } = body
   state.inbox = state.inbox || []
   state.shields = state.shields || {}
-  const okPid = ['bernardo', 'diogo_r', 'diogo_l'].includes(pid)
+  const okPid = PIDS.includes(pid)
   const okMine = mine && mine.player && mine.player.resources && mine.player.buildings && mine.player.social
   if (okPid) state.presence[pid] = Date.now()
   if (okPid && okMine) state.players[pid] = { ...mine, updatedAt: Date.now() }
   // Regiões: só se semeiam aqui; as conquistas passam por /api/expand
+  if (Array.isArray(regions) && state.regions.length) regions.forEach((r) => { if (r && r.id && Array.isArray(r.polygon)) { const x = state.regions.find((y) => y.id === r.id); if (!x) state.regions.push({ ...r, owner: r.isCapital ? r.owner : null }); else { x.neighbors = r.neighbors; x.polygon = r.polygon } } })
+  if (Array.isArray(regions) && state.regions.length) regions.forEach((r) => { if (r && r.isCapital && PIDS.includes(r.owner)) { const x = state.regions.find((y) => y.id === r.id); if (x && (!x.owner || !PIDS.includes(x.owner) || x.owner === r.owner)) { x.owner = r.owner; x.isCapital = true; x.name = r.name; x.bonusLabel = r.bonusLabel } } })
   if (Array.isArray(regions) && !state.regions.length) state.regions = regions.filter((r) => r && r.id && Array.isArray(r.polygon)).map((r) => ({ ...r, owner: r.isCapital ? r.owner : null }))
   // Confirmações de mensagens recebidas (migrantes)
   if (okPid && Array.isArray(body.acks) && body.acks.length) { const ack = new Set(body.acks); state.inbox = state.inbox.filter((m) => !(m.to === pid && ack.has(m.id))) }
@@ -181,7 +208,7 @@ const server = http.createServer((req, res) => {
     req.on('data', (c) => { raw += c; if (raw.length > 4e5) req.destroy() })
     req.on('end', () => {
       let out
-      try { const b = JSON.parse(raw); out = b && (b.action === 'expand' || b.action === 'migrant' || b.action === 'battle' || String(b.action).startsWith('ally_')) ? worldAction(b) : tradeAction(b) } catch { out = { ok: false, error: 'pedido inválido' } }
+      try { const b = JSON.parse(raw); out = b && (b.action === 'expand' || b.action === 'migrant' || b.action === 'battle' || String(b.action).startsWith('ally_') || String(b.action).startsWith('visit_')) ? worldAction(b) : tradeAction(b) } catch { out = { ok: false, error: 'pedido inválido' } }
       setTimeout(() => send(res, out.ok ? 200 : 409, { ...out, state: { ...state, serverNow: Date.now() } }), Number(process.env.LATENCY_MS) || 0)
     })
     return
